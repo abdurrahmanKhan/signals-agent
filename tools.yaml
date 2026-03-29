@@ -1,0 +1,200 @@
+kind: sources
+name: signalens-bigquery
+type: bigquery
+project: xxx
+location: xxx
+
+---
+kind: tools
+name: detect-volume-spikes
+type: bigquery-sql
+source: signalens-bigquery
+description: Detect unusual increases in overall event activity by country compared to a recent baseline.
+parameters:
+  - name: current_days
+    type: integer
+    description: Number of recent days to analyze.
+  - name: baseline_days
+    type: integer
+    description: Number of baseline days to compare against.
+statement: |
+  WITH current_period AS (
+    SELECT
+      ActionGeo_CountryCode AS country,
+      COUNT(*) AS current_events,
+      AVG(AvgTone) AS current_avg_tone
+    FROM gdelt-bq.gdeltv2.events_partitioned
+    WHERE _PARTITIONDATE BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL @current_days DAY) AND CURRENT_DATE()
+      AND ActionGeo_CountryCode IS NOT NULL
+    GROUP BY country
+  ),
+  baseline_period AS (
+    SELECT
+      ActionGeo_CountryCode AS country,
+      COUNT(*) / @baseline_days AS baseline_avg_events
+    FROM gdelt-bq.gdeltv2.events_partitioned
+    WHERE _PARTITIONDATE BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL (@current_days + @baseline_days) DAY)
+                             AND DATE_SUB(CURRENT_DATE(), INTERVAL @current_days + 1 DAY)
+      AND ActionGeo_CountryCode IS NOT NULL
+    GROUP BY country
+  )
+  SELECT
+    c.country,
+    c.current_events,
+    ROUND(b.baseline_avg_events, 2) AS baseline_avg_events,
+    ROUND(SAFE_DIVIDE(c.current_events - b.baseline_avg_events, b.baseline_avg_events) * 100, 2) AS change_pct,
+    ROUND(c.current_avg_tone, 2) AS avg_tone
+  FROM current_period c
+  JOIN baseline_period b
+    ON c.country = b.country
+  WHERE b.baseline_avg_events >= 20
+    AND c.current_events >= 30
+  ORDER BY change_pct DESC
+  LIMIT 5;
+
+---
+kind: tools
+name: detect-conflict-spikes
+type: bigquery-sql
+source: signalens-bigquery
+description: Detect unusual increases in conflict-related events by country using QuadClass 3 and 4.
+parameters:
+  - name: current_days
+    type: integer
+    description: Number of recent days to analyze.
+  - name: baseline_days
+    type: integer
+    description: Number of baseline days to compare against.
+statement: |
+  WITH current_period AS (
+    SELECT
+      ActionGeo_CountryCode AS country,
+      COUNT(*) AS current_events,
+      AVG(AvgTone) AS current_avg_tone
+    FROM gdelt-bq.gdeltv2.events_partitioned
+    WHERE _PARTITIONDATE BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL @current_days DAY) AND CURRENT_DATE()
+      AND ActionGeo_CountryCode IS NOT NULL
+      AND QuadClass IN (3, 4)
+    GROUP BY country
+  ),
+  baseline_period AS (
+    SELECT
+      ActionGeo_CountryCode AS country,
+      COUNT(*) / @baseline_days AS baseline_avg_events
+    FROM gdelt-bq.gdeltv2.events_partitioned
+    WHERE _PARTITIONDATE BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL (@current_days + @baseline_days) DAY)
+                             AND DATE_SUB(CURRENT_DATE(), INTERVAL @current_days + 1 DAY)
+      AND ActionGeo_CountryCode IS NOT NULL
+      AND QuadClass IN (3, 4)
+    GROUP BY country
+  )
+  SELECT
+    c.country,
+    c.current_events,
+    ROUND(b.baseline_avg_events, 2) AS baseline_avg_events,
+    ROUND(SAFE_DIVIDE(c.current_events - b.baseline_avg_events, b.baseline_avg_events) * 100, 2) AS change_pct,
+    ROUND(c.current_avg_tone, 2) AS avg_tone
+  FROM current_period c
+  JOIN baseline_period b
+    ON c.country = b.country
+  WHERE b.baseline_avg_events >= 10
+    AND c.current_events >= 15
+  ORDER BY change_pct DESC
+  LIMIT 5;
+
+---
+kind: tools
+name: detect-cooperation-spikes
+type: bigquery-sql
+source: signalens-bigquery
+description: Detect unusual increases in cooperation-related events by country using QuadClass 1 and 2.
+parameters:
+  - name: current_days
+    type: integer
+    description: Number of recent days to analyze.
+  - name: baseline_days
+    type: integer
+    description: Number of baseline days to compare against.
+statement: |
+  WITH current_period AS (
+    SELECT
+      ActionGeo_CountryCode AS country,
+      COUNT(*) AS current_events,
+      AVG(AvgTone) AS current_avg_tone
+    FROM gdelt-bq.gdeltv2.events_partitioned
+    WHERE _PARTITIONDATE BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL @current_days DAY) AND CURRENT_DATE()
+      AND ActionGeo_CountryCode IS NOT NULL
+      AND QuadClass IN (1, 2)
+    GROUP BY country
+  ),
+  baseline_period AS (
+    SELECT
+      ActionGeo_CountryCode AS country,
+      COUNT(*) / @baseline_days AS baseline_avg_events
+    FROM gdelt-bq.gdeltv2.events_partitioned
+    WHERE _PARTITIONDATE BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL (@current_days + @baseline_days) DAY)
+                             AND DATE_SUB(CURRENT_DATE(), INTERVAL @current_days + 1 DAY)
+      AND ActionGeo_CountryCode IS NOT NULL
+      AND QuadClass IN (1, 2)
+    GROUP BY country
+  )
+  SELECT
+    c.country,
+    c.current_events,
+    ROUND(b.baseline_avg_events, 2) AS baseline_avg_events,
+    ROUND(SAFE_DIVIDE(c.current_events - b.baseline_avg_events, b.baseline_avg_events) * 100, 2) AS change_pct,
+    ROUND(c.current_avg_tone, 2) AS avg_tone
+  FROM current_period c
+  JOIN baseline_period b
+    ON c.country = b.country
+  WHERE b.baseline_avg_events >= 10
+    AND c.current_events >= 15
+  ORDER BY change_pct DESC
+  LIMIT 5;
+
+---
+kind: tools
+name: detect-tone-shift
+type: bigquery-sql
+source: signalens-bigquery
+description: Detect countries whose average tone has worsened compared with a recent baseline.
+parameters:
+  - name: current_days
+    type: integer
+    description: Number of recent days to analyze.
+  - name: baseline_days
+    type: integer
+    description: Number of baseline days to compare against.
+statement: |
+  WITH current_period AS (
+    SELECT
+      ActionGeo_CountryCode AS country,
+      AVG(AvgTone) AS current_avg_tone,
+      COUNT(*) AS current_events
+    FROM gdelt-bq.gdeltv2.events_partitioned
+    WHERE _PARTITIONDATE BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL @current_days DAY) AND CURRENT_DATE()
+      AND ActionGeo_CountryCode IS NOT NULL
+    GROUP BY country
+  ),
+  baseline_period AS (
+    SELECT
+      ActionGeo_CountryCode AS country,
+      AVG(AvgTone) AS baseline_avg_tone
+    FROM gdelt-bq.gdeltv2.events_partitioned
+    WHERE _PARTITIONDATE BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL (@current_days + @baseline_days) DAY)
+                             AND DATE_SUB(CURRENT_DATE(), INTERVAL @current_days + 1 DAY)
+      AND ActionGeo_CountryCode IS NOT NULL
+    GROUP BY country
+  )
+  SELECT
+    c.country,
+    c.current_events,
+    ROUND(c.current_avg_tone, 2) AS current_avg_tone,
+    ROUND(b.baseline_avg_tone, 2) AS baseline_avg_tone,
+    ROUND(c.current_avg_tone - b.baseline_avg_tone, 2) AS tone_shift
+  FROM current_period c
+  JOIN baseline_period b
+    ON c.country = b.country
+  WHERE c.current_events >= 300
+  ORDER BY tone_shift ASC
+  LIMIT 5;
