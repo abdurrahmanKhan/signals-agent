@@ -1,0 +1,5 @@
+google-adk[toolbox]
+toolbox-adk
+python-dotenv
+google-auth
+google-genai
